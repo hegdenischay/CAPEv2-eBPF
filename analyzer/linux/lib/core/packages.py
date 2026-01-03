@@ -30,15 +30,21 @@ def choose_package_class(file_type=None, file_name="", suggestion=None):
 
     full_name = f"modules.packages.{name}"
     try:
+        log.debug("Attempting to import package module: %s", full_name)
         # FIXME(rodionovd):
         # I couldn't figure out how to make __import__ import anything from
         # the (grand)parent package, so here I just patch the PATH
+        sys_path_before = sys.path.copy()
         sys.path.append(path.abspath(path.join(path.dirname(__file__), "..", "..")))
-        # Since we don't know the package class yet, we'll just import everything
-        # from this module and then try to figure out the required member class
+        log.debug("Modified sys.path: %s", sys.path[-3:])  # Show last 3 entries
         module = __import__(full_name, globals(), locals(), ["*"])
-    except ImportError:
-        raise Exception(f'Unable to import package "{name}": it does not exist')
+        log.debug("Successfully imported %s", full_name)
+    except ImportError as e:
+        log.error("Import failed for package %s: %s", full_name, str(e))
+        log.error("Current sys.path: %s", sys.path)
+        raise Exception(f'Unable to import package "{name}": {str(e)}')
+    finally:
+        sys.path = sys_path_before
     try:
         pkg_class = _found_target_class(module, name)
     except IndexError as err:
@@ -50,9 +56,18 @@ def _found_target_class(module, name):
     """Searches for a class with the specific name: it should be
     equal to capitalized $name.
     """
+    log.debug("Searching for class %s in module %s", name.capitalize(), module.__name__)
+    candidates = []
     for member in inspect.getmembers(module, inspect.isclass):
+        log.debug("Found class: %s (module: %s)", member[0], member[1].__module__)
         if member[0] == name.capitalize():
+            log.debug("Matched target class: %s", member[0])
             return member[1]
+        candidates.append(member[0])
+    
+    log.error("Failed to find class %s in module %s. Available classes: %s", 
+             name.capitalize(), module.__name__, candidates)
+    raise AttributeError(f"Class {name.capitalize()} not found in {module.__name__}")
 
 
 def _guess_package_name(file_type, file_name):
@@ -148,13 +163,20 @@ class Package:
         """Runs an analysis process.
         This function is a generator.
         """
+        log.info("Starting analysis package with options: %s", self.options)
         target_name = self.options.get("filename")
         if target_name:
             filepath = path.join(environ.get("TEMP", "/tmp"), target_name)
+            log.debug("Setting target path to %s", filepath)
             # Remove the trailing slash (if any)
             self.target = filepath.rstrip("/")
         self.target = self.move_curdir(self.target)
+        log.debug("Final target path: %s", self.target)
+        
+        log.info("Running preparation steps")
+        start_prep = timeit.default_timer()
         self.prepare()
+        log.info("Preparation completed in %.2f seconds", timeit.default_timer() - start_prep)
         self.nc.init("logs/strace.log", False)
         self.thread = Thread(target=self.thread_send_strace_buffer, daemon=True)
         self.thread.start()
@@ -183,7 +205,9 @@ class Package:
                 log.info("Strace streaming connection has been closed")
                 return
             except Exception as e:
-                log.exception("Exception occured: %s", e)
+                log.exception("Exception occurred while processing strace output (PID: %s): %s", 
+                             self.proc.pid if self.proc else 'N/A', e)
+                log.debug("Last command: %s", self.target)
 
     def finish(self):
         """Finish run.
@@ -213,12 +237,25 @@ class Package:
         if self.options.get("nohuman"):
             cmd = f"sudo strace -o /dev/stderr -s 800 {strace_args} -ttf xterm -hold -e {target_cmd}"
         log.info(cmd)
-        self.proc = subprocess.Popen(
-            cmd, env={"XAUTHORITY": "/root/.Xauthority", "DISPLAY": ":0"}, stderr=subprocess.PIPE, shell=True
-        )
-        # give the reader thread a go-ahead
-        self._read_ready_ev.set()
-        log.info("Process started with strace")
+        log.info("Executing command: %s", cmd)
+        start_exec = timeit.default_timer()
+        try:
+            self.proc = subprocess.Popen(
+                cmd, 
+                env={"XAUTHORITY": "/root/.Xauthority", "DISPLAY": ":0"}, 
+                stderr=subprocess.PIPE, 
+                shell=True
+            )
+            exec_time = timeit.default_timer() - start_exec
+            log.info("Process started successfully with PID %d (took %.2f seconds)", 
+                    self.proc.pid, exec_time)
+            # give the reader thread a go-ahead
+            self._read_ready_ev.set()
+        except Exception as e:
+            log.error("Failed to start process: %s", str(e))
+            log.error("Command line: %s", cmd)
+            log.error("Environment: %s", {"XAUTHORITY": "****", "DISPLAY": ":0"})
+            raise RuntimeError(f"Process execution failed: {str(e)}") from e
         return True
 
     def normal_analysis(self):

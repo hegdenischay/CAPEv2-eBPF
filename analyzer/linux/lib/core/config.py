@@ -35,6 +35,10 @@ class Config:
     def get(self, name, default=None):
         return getattr(self, name, default)
 
+    def to_dict(self):
+        """Return all configuration parameters as a dictionary."""
+        return vars(self)
+
     def get_options(self):
         """Get analysis options.
         @return: options dict.

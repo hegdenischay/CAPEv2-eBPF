@@ -1,0 +1,511 @@
+<div id="flirt">
+    {% if flirt %}
+    <script
+        src="/static/js/datatables.min.js"
+        crossorigin="anonymous"
+        referrerpolicy="no-referrer"
+    ></script>
+    <link href="/static/css/datatables.min.css" rel="stylesheet" />
+
+    <script>
+        async function flirtDashboard() {
+            const flirtData = JSON.parse("{{ flirt|escapejs }}");
+
+            function SaferHTML(templateData) {
+                var s = templateData[0];
+                for (var i = 1; i < arguments.length; i++) {
+                    var arg = String(arguments[i]);
+                    s += arg
+                        .replace(/&/g, "&amp;")
+                        .replace(/</g, "&lt;")
+                        .replace(/>/g, "&gt;");
+                    s += templateData[i];
+                }
+                return s;
+            }
+
+            // Populate summary statistics
+            if (flirtData.summary) {
+                document.getElementById("total-functions").textContent =
+                    flirtData.summary.total_functions || 0;
+                document.getElementById("flirt-functions").textContent =
+                    flirtData.summary.flirt_functions || 0;
+                document.getElementById("total-calls").textContent =
+                    flirtData.summary.total_calls || 0;
+                document.getElementById("unique-called").textContent =
+                    flirtData.summary.unique_functions_called || 0;
+
+                // Update coverage percentage
+                const coverage =
+                    flirtData.analysis?.signature_coverage
+                        ?.coverage_percentage || 0;
+                document.getElementById("coverage-percentage").textContent =
+                    coverage.toFixed(1) + "%";
+
+                // Update progress bar
+                const progressBar =
+                    document.getElementById("coverage-progress");
+                progressBar.style.width = coverage + "%";
+                progressBar.setAttribute("aria-valuenow", coverage);
+
+                if (coverage >= 75) {
+                    progressBar.className = "progress-bar bg-success";
+                } else if (coverage >= 50) {
+                    progressBar.className = "progress-bar bg-warning";
+                } else {
+                    progressBar.className = "progress-bar bg-danger";
+                }
+            }
+
+            // Populate most active functions table
+            if (flirtData.analysis?.most_active_functions) {
+                const mostActiveTableBody = document.getElementById(
+                    "most-active-functions-table",
+                );
+                mostActiveTableBody.innerHTML = "";
+
+                flirtData.analysis.most_active_functions.forEach(
+                    (func, index) => {
+                        const isFlirt =
+                            flirtData.functions[func.function]?.is_flirt ||
+                            false;
+                        const badge = isFlirt
+                            ? '<span class="badge badge-success">FLIRT</span>'
+                            : '<span class="badge badge-secondary">Unknown</span>';
+
+                        const row = `<tr>
+                        <td>${index + 1}</td>
+                        <td><code>${SaferHTML`${func.function}`}</code> ${badge}</td>
+                        <td>${func.call_count}</td>
+                        <td>${flirtData.functions[func.function]?.address || "N/A"}</td>
+                    </tr>`;
+                        mostActiveTableBody.innerHTML += row;
+                    },
+                );
+            }
+
+            // Prepare call log data for DataTable
+            const preparedCallData = [];
+            if (flirtData.call_log) {
+                flirtData.call_log.forEach((call, index) => {
+                    const date = new Date(call.timestamp * 1000);
+                    const flirtBadge = call.is_flirt
+                        ? '<span class="badge badge-success">FLIRT</span>'
+                        : '<span class="badge badge-secondary">Unknown</span>';
+
+                    preparedCallData.push([
+                        date.toLocaleString() + "." + date.getMilliseconds(),
+                        call.pid || 0,
+                        `<code>${SaferHTML`${call.function || "unknown"}`}</code> ${flirtBadge}`,
+                        call.address || "N/A",
+                        call.is_flirt ? "FLIRT" : "Unknown",
+                    ]);
+                });
+            }
+
+            // Initialize call log DataTable
+            if (preparedCallData.length > 0) {
+                new DataTable("#flirt-call-log-table", {
+                    data: preparedCallData,
+                    scrollCollapse: true,
+                    scrollY: 400,
+                    pageLength: 100,
+                    lengthMenu: [
+                        [25, 50, 100, 200, -1],
+                        [25, 50, 100, 200, "All"],
+                    ],
+                    ordering: true,
+                    order: [[0, "desc"]],
+                    columnDefs: [
+                        {
+                            target: 0,
+                            width: "180px",
+                            title: "Timestamp",
+                        },
+                        {
+                            target: 1,
+                            width: "80px",
+                            title: "PID",
+                        },
+                        {
+                            target: 2,
+                            title: "Function",
+                        },
+                        {
+                            target: 3,
+                            width: "120px",
+                            title: "Address",
+                        },
+                        {
+                            target: 4,
+                            visible: false,
+                            title: "Type",
+                        },
+                    ],
+                    dom: "Bfrtip",
+                    buttons: [
+                        {
+                            extend: "searchPanes",
+                            config: {
+                                cascadePanes: true,
+                                columns: [4],
+                            },
+                        },
+                    ],
+                });
+            }
+
+            // Populate FLIRT vs Unknown comparison
+            if (flirtData.analysis?.flirt_vs_unknown) {
+                const flirtVsUnknown = flirtData.analysis.flirt_vs_unknown;
+
+                document.getElementById("flirt-calls").textContent =
+                    flirtVsUnknown.flirt_signature_calls || 0;
+                document.getElementById("unknown-calls").textContent =
+                    flirtVsUnknown.unknown_function_calls || 0;
+                document.getElementById("flirt-percentage").textContent =
+                    (flirtVsUnknown.flirt_percentage || 0).toFixed(1) + "%";
+
+                // Top FLIRT functions
+                const topFlirtTableBody = document.getElementById(
+                    "top-flirt-functions",
+                );
+                topFlirtTableBody.innerHTML = "";
+
+                if (flirtVsUnknown.top_flirt_functions) {
+                    flirtVsUnknown.top_flirt_functions
+                        .slice(0, 5)
+                        .forEach((func) => {
+                            const row = `<tr>
+                            <td><code>${SaferHTML`${func.name}`}</code></td>
+                            <td>${func.calls}</td>
+                        </tr>`;
+                            topFlirtTableBody.innerHTML += row;
+                        });
+                }
+
+                // Top Unknown functions
+                const topUnknownTableBody = document.getElementById(
+                    "top-unknown-functions",
+                );
+                topUnknownTableBody.innerHTML = "";
+
+                if (flirtVsUnknown.top_unknown_functions) {
+                    flirtVsUnknown.top_unknown_functions
+                        .slice(0, 5)
+                        .forEach((func) => {
+                            const row = `<tr>
+                            <td><code>${SaferHTML`${func.name}`}</code></td>
+                            <td>${func.calls}</td>
+                        </tr>`;
+                            topUnknownTableBody.innerHTML += row;
+                        });
+                }
+            }
+
+            // Process execution patterns
+            if (flirtData.analysis?.execution_patterns) {
+                const patterns = flirtData.analysis.execution_patterns;
+
+                document.getElementById("unique-processes").textContent =
+                    patterns.unique_processes || 0;
+                document.getElementById("most-active-pid").textContent =
+                    patterns.most_active_pid || "N/A";
+                document.getElementById("most-active-pid-calls").textContent =
+                    patterns.most_active_pid_calls || 0;
+
+                // PID activity distribution
+                const pidTableBody =
+                    document.getElementById("pid-activity-table");
+                pidTableBody.innerHTML = "";
+
+                if (patterns.pid_activity_distribution) {
+                    Object.entries(patterns.pid_activity_distribution)
+                        .sort(([, a], [, b]) => b - a)
+                        .slice(0, 10)
+                        .forEach(([pid, calls]) => {
+                            const row = `<tr>
+                                <td>${pid}</td>
+                                <td>${calls}</td>
+                            </tr>`;
+                            pidTableBody.innerHTML += row;
+                        });
+                }
+            }
+
+            console.log("FLIRT Dashboard loaded", flirtData);
+        }
+    </script>
+
+    <style>
+        .flirt-card {
+            margin-bottom: 20px;
+            border: 1px solid #dee2e6;
+            border-radius: 0.375rem;
+        }
+        .flirt-card-header {
+            padding: 0.75rem 1rem;
+            background-color: #f8f9fa;
+            border-bottom: 1px solid #dee2e6;
+            font-weight: bold;
+        }
+        .flirt-card-body {
+            padding: 1rem;
+        }
+        .stat-box {
+            text-align: center;
+            padding: 15px;
+            border: 1px solid #dee2e6;
+            border-radius: 0.25rem;
+            margin-bottom: 15px;
+        }
+        .stat-number {
+            font-size: 2em;
+            font-weight: bold;
+            color: #007bff;
+        }
+        .stat-label {
+            font-size: 0.9em;
+            color: #6c757d;
+        }
+        #flirt-call-log-table {
+            font-size: 0.9em;
+        }
+        .progress {
+            height: 25px;
+        }
+    </style>
+
+    <!-- Summary Statistics -->
+    <div class="flirt-card">
+        <div class="flirt-card-header">
+            <i class="fa fa-chart-bar"></i> FLIRT Analysis Summary
+        </div>
+        <div class="flirt-card-body">
+            <div class="row">
+                <div class="col-md-3">
+                    <div class="stat-box">
+                        <div class="stat-number" id="total-functions">0</div>
+                        <div class="stat-label">Total Functions</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-box">
+                        <div class="stat-number" id="flirt-functions">0</div>
+                        <div class="stat-label">FLIRT Functions</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-box">
+                        <div class="stat-number" id="total-calls">0</div>
+                        <div class="stat-label">Total Calls</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-box">
+                        <div class="stat-number" id="unique-called">0</div>
+                        <div class="stat-label">Functions Called</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <h6>FLIRT Signature Coverage</h6>
+                    <div class="progress mb-2">
+                        <div
+                            id="coverage-progress"
+                            class="progress-bar"
+                            role="progressbar"
+                            style="width: 0%"
+                            aria-valuenow="0"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                        ></div>
+                    </div>
+                    <div class="text-center">
+                        <span id="coverage-percentage">0%</span> of functions
+                        have FLIRT signatures
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h6>Most Active Functions</h6>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Function</th>
+                                <th>Calls</th>
+                                <th>Address</th>
+                            </tr>
+                        </thead>
+                        <tbody id="most-active-functions-table"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Function Call Timeline -->
+    <div class="flirt-card">
+        <div class="flirt-card-header">
+            <i class="fa fa-clock"></i> Function Call Timeline
+        </div>
+        <div class="flirt-card-body">
+            <table
+                id="flirt-call-log-table"
+                class="display table table-striped table-bordered"
+                style="width: 100%"
+            >
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>PID</th>
+                        <th>Function</th>
+                        <th>Address</th>
+                        <th>Type</th>
+                    </tr>
+                </thead>
+            </table>
+        </div>
+    </div>
+
+    <!-- FLIRT vs Unknown Analysis -->
+    <div class="flirt-card">
+        <div class="flirt-card-header">
+            <i class="fa fa-balance-scale"></i> FLIRT vs Unknown Functions
+        </div>
+        <div class="flirt-card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div class="stat-number text-success" id="flirt-calls">
+                            0
+                        </div>
+                        <div class="stat-label">FLIRT Function Calls</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div
+                            class="stat-number text-warning"
+                            id="unknown-calls"
+                        >
+                            0
+                        </div>
+                        <div class="stat-label">Unknown Function Calls</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div
+                            class="stat-number text-info"
+                            id="flirt-percentage"
+                        >
+                            0%
+                        </div>
+                        <div class="stat-label">FLIRT Coverage</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <h6 class="text-success">Top FLIRT Functions</h6>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Function</th>
+                                <th>Calls</th>
+                            </tr>
+                        </thead>
+                        <tbody id="top-flirt-functions"></tbody>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <h6 class="text-warning">Top Unknown Functions</h6>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Function</th>
+                                <th>Calls</th>
+                            </tr>
+                        </thead>
+                        <tbody id="top-unknown-functions"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Process Execution Patterns -->
+    <div class="flirt-card">
+        <div class="flirt-card-header">
+            <i class="fa fa-cogs"></i> Process Execution Patterns
+        </div>
+        <div class="flirt-card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div class="stat-number" id="unique-processes">0</div>
+                        <div class="stat-label">Unique Processes</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div class="stat-number" id="most-active-pid">N/A</div>
+                        <div class="stat-label">Most Active PID</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-box">
+                        <div class="stat-number" id="most-active-pid-calls">
+                            0
+                        </div>
+                        <div class="stat-label">Calls from Active PID</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-md-12">
+                    <h6>PID Activity Distribution</h6>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>PID</th>
+                                <th>Function Calls</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pid-activity-table"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        flirtDashboard();
+    </script>
+
+    {% else %}
+    <div class="alert alert-info">
+        <h4><i class="fa fa-info-circle"></i> No FLIRT Analysis Data</h4>
+        <p>
+            FLIRT function signature analysis was not performed for this sample.
+            This could be because:
+        </p>
+        <ul>
+            <li>FLIRT logger was not enabled during analysis</li>
+            <li>No IDB file was uploaded with the sample</li>
+            <li>The analysis platform was not Linux</li>
+            <li>No function calls were captured during execution</li>
+        </ul>
+        <p>
+            To enable FLIRT analysis, upload an IDA Pro database file (.idb or
+            .i64) along with your sample and ensure FLIRT logger is enabled in
+            the submission options.
+        </p>
+    </div>
+    {% endif %}
+</div>

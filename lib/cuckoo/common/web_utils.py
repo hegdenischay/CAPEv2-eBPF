@@ -809,6 +809,7 @@ def download_file(**kwargs):
         tags_tasks,
         route,
         cape,
+        flirtlogger,
     ) = parse_request_arguments(kwargs["request"])
     onesuccess = False
 
@@ -993,24 +994,27 @@ def download_file(**kwargs):
 
 def save_script_to_storage(task_ids: list, kwargs):
     """
-    Save pre_script and during_script contents to a temporary storage.
+    Save pre_script, during_script, and FLIRT IDB file contents to a temporary storage.
 
     Parameters:
-    task_ids (list): List of task IDs for which the scripts need to be saved.
-    kwargs (dict): Dictionary containing script names and contents. Expected keys are:
+    task_ids (list): List of task IDs for which the files need to be saved.
+    kwargs (dict): Dictionary containing file names and contents. Expected keys are:
         - "pre_script_name" (str): Name of the pre-script file.
         - "pre_script_content" (bytes): Content of the pre-script file.
         - "during_script_name" (str): Name of the during-script file.
         - "during_script_content" (bytes): Content of the during-script file.
+        - "flirt_idb_name" (str): Name of the FLIRT IDB file.
+        - "flirt_idb_content" (bytes): Content of the FLIRT IDB file.
 
     Raises:
     ValueError: If the file extension of the script is not one of ".py", ".ps1", or ".exe".
+              If the IDB file extension is not one of ".idb" or ".i64".
 
     Parameters: task_ids, kwargs
-    Retrieve pre_script and during_script contents and save it to a temp storage
+    Retrieve pre_script, during_script, and FLIRT IDB contents and save them to temp storage
     """
     for task_id in task_ids:
-        # Temp Folder for storing scripts
+        # Temp Folder for storing scripts and auxiliary files
         script_temp_path = os.path.join("/tmp/cuckoo-tmp", str(task_id))
         if "pre_script_name" in kwargs and "pre_script_content" in kwargs:
             file_ext = os.path.splitext(kwargs["pre_script_name"])[-1]
@@ -1028,6 +1032,16 @@ def save_script_to_storage(task_ids: list, kwargs):
             path_mkdir(script_temp_path, exist_ok=True)
             log.info("Writing during_script to temp folder %s", script_temp_path)
             _ = Path(os.path.join(script_temp_path, f"during_script{file_ext}")).write_bytes(kwargs["during_script_content"])
+        if "flirt_idb_name" in kwargs and "flirt_idb_content" in kwargs:
+            file_ext = os.path.splitext(kwargs["flirt_idb_name"])[-1].lower()
+            if file_ext not in (".idb", ".i64"):
+                raise ValueError(f"Unknown file extension {file_ext} for FLIRT IDB file. Expected .idb or .i64")
+
+            path_mkdir(script_temp_path, exist_ok=True)
+            log.info("Writing FLIRT IDB file to temp folder %s", script_temp_path)
+            idb_file_path = os.path.join(script_temp_path, f"flirt_idb{file_ext}")
+            _ = Path(idb_file_path).write_bytes(kwargs["flirt_idb_content"])
+            log.info("FLIRT IDB file saved: %s (size: %d bytes)", idb_file_path, len(kwargs["flirt_idb_content"]))
 
 
 def url_defang(url: str):
@@ -1560,6 +1574,7 @@ def parse_request_arguments(request, keyword="POST"):
     lin_options = getattr(request, keyword).get("lin_options", "")
     route = getattr(request, keyword).get("route", "")
     cape = getattr(request, keyword).get("cape", "")
+    flirtlogger = getattr(request, keyword).get("flirtlogger", "")
 
     if referrer:
         if options:
@@ -1593,6 +1608,7 @@ def parse_request_arguments(request, keyword="POST"):
         tags_tasks,
         route,
         cape,
+        flirtlogger,
     )
 
 

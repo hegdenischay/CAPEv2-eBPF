@@ -16,4 +16,4 @@ class Generic(Package):
         # /usr/bin/open will handle it
         system(f'/bin/chmod +x "{self.target}"')
         self.args = [self.target] + self.args
-        self.target = "sh -c"
+        # self.target = "sh -c"

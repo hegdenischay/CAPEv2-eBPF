@@ -134,6 +134,7 @@ class GuestManager:
 
         try:
             r = session.post(url, *args, **kwargs)
+            log.info(f"Post request returned data: {str(r.text.__repr__())}")
         except requests.ConnectionError:
             raise CuckooGuestError(
                 "CAPE Agent failed without error status, please try "
@@ -222,16 +223,19 @@ class GuestManager:
         }
         self.post("/store", files={"file": "\n".join(config)}, data=data)
 
+
     def upload_scripts(self):
-        """Upload various scripts such as pre_script and during_scripts."""
-        log.info("Task #%s: Uploading script files to guest (id=%s, ip=%s)", self.task_id, self.vmid, self.ipaddr)
-        # Temp File location of pre_script and during_script
+        """Upload various scripts and auxiliary files such as pre_script, during_scripts, and FLIRT IDB files."""
+        log.info("Task #%s: Uploading script files and auxiliary files to guest (id=%s, ip=%s)", self.task_id, self.vmid, self.ipaddr)
+        log.info("Task #%s: Guest manager task_id type: %s, value: %s", self.task_id, type(self.task_id), repr(self.task_id))
+        # Temp File location of pre_script, during_script, and auxiliary files
         base_dir = os.path.join("/tmp/cuckoo-tmp", str(self.task_id))
-        # File path of Analyses path. Storage of script
+        # File path of Analyses path. Storage of script and auxiliary files
         analyses_path = os.path.join(ANALYSIS_BASE_PATH, "analyses", str(self.task_id), "scripts")
         # Create folder in Analyses
         path_mkdir(analyses_path, exist_ok=True)
 
+        # Upload script files
         for name in glob.glob(os.path.join(base_dir, "*_script.*")):
             # Copy file to Analyses/{task_ID}/scripts
             shutil.copy(name, analyses_path)
@@ -239,6 +243,16 @@ class GuestManager:
             data = {"filepath": os.path.join(self.determine_temp_path(), basename).replace("/", "\\")}
             files = {"file": (basename, open(name, "rb"))}
             self.post("/store", files=files, data=data)
+
+        # Upload FLIRT IDB files for Linux eBPF analysis
+        for name in glob.glob(os.path.join(base_dir, "flirt_idb.*")):
+            # Copy file to Analyses/{task_ID}/scripts
+            shutil.copy(name, analyses_path)
+            basename = os.path.basename(name)
+            data = {"filepath": os.path.join(self.determine_temp_path(), basename)}
+            files = {"file": (basename, open(name, "rb"))}
+            self.post("/store", files=files, data=data)
+            log.info("Task #%s: Uploaded FLIRT IDB file: %s with data: %s", self.task_id, basename, data)
 
     def start_analysis(self, options):
         """Start the analysis by uploading all required files.

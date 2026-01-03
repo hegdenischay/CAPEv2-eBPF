@@ -592,6 +592,7 @@ def load_files(request, task_id, category):
         "procmemory",
         "memory",
         "tracee",
+        "flirt",
     ):
         data = {}
         debugger_logs = {}
@@ -682,6 +683,8 @@ def load_files(request, task_id, category):
                     "crypto",
                     "block",
                 ]
+            elif category == "flirt":
+                data = mongo_find_one("analysis", {"info.id": int(task_id)}, {category: 1, "info.tlp": 1, "_id": 0})
             elif category == "network":
                 data = mongo_find_one(
                     "analysis",
@@ -702,6 +705,10 @@ def load_files(request, task_id, category):
                     data["debugger"] = data["behavior"]
                 if category == "strace":
                     data["strace"] = data["behavior"]
+            elif category == "flirt":
+                data = elastic_handler.search(
+                    index=get_analysis_index(), query=get_query_by_info_id(task_id), _source=[category, "info.tlp"]
+                )["hits"]["hits"][0]["_source"]
             elif category == "network":
                 data = elastic_handler.search(
                     index=get_analysis_index(),
@@ -750,6 +757,10 @@ def load_files(request, task_id, category):
 
         if category == "debugger":
             ajax_response["debugger_logs"] = debugger_logs
+        elif category == "flirt":
+            # Convert FLIRT data to JSON for JavaScript consumption
+            if data.get("flirt"):
+                ajax_response["flirt"] = json.dumps(data["flirt"])
         elif category == "network":
             ajax_response["domainlookups"] = {i["domain"]: i["ip"] for i in ajax_response.get("network", {}).get("domains", {})}
             ajax_response["suricata"] = data.get("suricata", {})

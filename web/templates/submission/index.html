@@ -592,6 +592,31 @@ $(document).ready( function() {
                                 </div>
                             </div>
                             {% endif %}
+                            {% if config.linux_on_gui %}
+                            <div class="form-group">
+                                <label for="form_flirt_idb">FLIRT IDB File (for Linux eBPF function analysis)</label>
+                                <div id="form_flirt_idb" class="input-group">
+                                    <input type="text" class="form-control" placeholder="Optional: Upload IDB file for FLIRT signature analysis" readonly>
+                                    <span class="btn btn-secondary btn-file">
+                                        Select <input type="file" name="flirt_idb" accept=".idb,.i64">
+                                    </span>
+                                </div>
+                                <small class="form-text text-muted">
+                                    Upload an IDA Pro database file (.idb or .i64) to enable FLIRT-based function signature analysis during Linux execution monitoring.
+                                </small>
+                            </div>
+                            <div class="form-group">
+                                <label for="form_flirtlogger">Enable FLIRT Logger</label>
+                                <select class="form-control" id="form_flirtlogger" name="flirtlogger">
+                                    <option value="" selected>Default (from config)</option>
+                                    <option value="1">Enable</option>
+                                    <option value="0">Disable</option>
+                                </select>
+                                <small class="form-text text-muted">
+                                    Enable eBPF-based function call monitoring with FLIRT signature matching. Requires Linux analysis and uploaded IDB file.
+                                </small>
+                            </div>
+                            {% endif %}
                             <div class="form-group">
                                 <label for="form_custom">Custom</label>
                                 <input type="text" class="form-control" id="form_custom" name="custom" />

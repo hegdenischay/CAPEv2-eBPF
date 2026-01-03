@@ -13,6 +13,8 @@ import textwrap
 from base64 import urlsafe_b64encode
 from contextlib import suppress
 
+log = logging.getLogger(__name__)
+
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
@@ -286,6 +288,7 @@ def index(request, task_id=None, resubmit_hash=None):
             tags_tasks,
             route,
             cape,
+            flirtlogger,
         ) = parse_request_arguments(request)
 
         # This is done to remove spaces in options but not breaks custom paths
@@ -352,6 +355,17 @@ def index(request, task_id=None, resubmit_hash=None):
 
         if request.POST.get("unpack"):
             options += "unpack=yes,"
+
+        # Handle FLIRT logger option for Linux eBPF analysis
+        if flirtlogger and flirtlogger in ("1", "0"):
+            options += f"flirtlogger={flirtlogger},"
+
+        # Auto-enable FLIRT logger when IDB file is uploaded
+        if web_conf.linux.enabled and "flirt_idb" in request.FILES:
+            log.info("FLIRT IDB file detected in upload, auto-enabling FLIRT logger")
+            if not flirtlogger or flirtlogger not in ("1", "0"):
+                options += "flirtlogger=1,"
+                log.info("Added flirtlogger=1 to options")
 
         job_category = False
         if request.POST.get("job_category"):
@@ -496,6 +510,13 @@ def index(request, task_id=None, resubmit_hash=None):
                     details["during_script_name"] = request.FILES["during_script"].name
                     details["during_script_content"] = during_script.read()
 
+                # Handle FLIRT IDB file upload for Linux eBPF analysis
+                if web_conf.linux.enabled and "flirt_idb" in request.FILES:
+                    flirt_idb = request.FILES["flirt_idb"]
+                    details["flirt_idb_name"] = request.FILES["flirt_idb"].name
+                    details["flirt_idb_content"] = flirt_idb.read()
+                    log.info("FLIRT IDB file uploaded: %s (size: %d bytes)", details["flirt_idb_name"], len(details["flirt_idb_content"]))
+
                 details["path"] = path
                 details["content"] = content
                 status, tasks_details = download_file(**details)
@@ -523,6 +544,21 @@ def index(request, task_id=None, resubmit_hash=None):
                     during_script = request.FILES["during_script"]
                     details["during_script_name"] = request.FILES["during_script"].name
                     details["during_script_content"] = during_script.read()
+
+                # Handle FLIRT IDB file upload for Linux eBPF analysis
+                if web_conf.linux.enabled and "flirt_idb" in request.FILES:
+                    flirt_idb = request.FILES["flirt_idb"]
+                    details["flirt_idb_name"] = request.FILES["flirt_idb"].name
+                    details["flirt_idb_content"] = flirt_idb.read()
+                    log.info("FLIRT IDB file uploaded: %s (size: %d bytes)", details["flirt_idb_name"], len(details["flirt_idb_content"]))
+
+                    # Auto-enable FLIRT logger when IDB file is uploaded
+                    log.info("FLIRT IDB file detected, checking if FLIRT logger needs to be enabled")
+                    if "flirtlogger=1" not in options and "flirtlogger=0" not in options:
+                        if options:
+                            options += ","
+                        options += "flirtlogger=1"
+                        log.info("Added flirtlogger=1 to options: %s", options)
 
                 if timeout and web_conf.public.enabled and web_conf.public.timeout and timeout > web_conf.public.timeout:
                     timeout = web_conf.public.timeout

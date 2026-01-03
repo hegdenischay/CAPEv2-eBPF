@@ -303,7 +303,21 @@ def tasks_create_file(request):
             tags_tasks,
             route,
             cape,
+            flirtlogger,
         ) = parse_request_arguments(request, keyword="data")
+
+        # Handle FLIRT logger option
+        if flirtlogger in ("0", "1"):
+            if options:
+                options += ","
+            options += f"flirtlogger={flirtlogger}"
+
+        # Auto-enable FLIRT logger when IDB file is uploaded
+        if "flirt_idb" in request.FILES:
+            if flirtlogger not in ("1", "0"):
+                if options:
+                    options += ","
+                options += "flirtlogger=1"
 
         details = {
             "errors": [],
@@ -373,6 +387,12 @@ def tasks_create_file(request):
             if tmp_path:
                 details["path"] = tmp_path
                 details["content"] = content
+
+                # Handle FLIRT IDB file upload for Linux eBPF analysis
+                if "flirt_idb" in request.FILES:
+                    flirt_idb = request.FILES["flirt_idb"]
+                    details["flirt_idb_name"] = request.FILES["flirt_idb"].name
+                    details["flirt_idb_content"] = flirt_idb.read()
 
                 status, tasks_details = download_file(**details)
                 if status == "error":
@@ -2587,4 +2607,3 @@ def dist_tasks_notification(request, task_id: int):
         # main_db.set_status(task.main_task_id, TASK_REPORTED)
         # log.debug("reporting main_task_id: {}".format(task.main_task_id))
         task.notificated = True
-
